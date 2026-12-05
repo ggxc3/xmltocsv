@@ -8815,7 +8815,7 @@ dependencies = [
 
 [[package]]
 name = "xmltocsv"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "dirs 7.0.0",
  "gpui-kit",
@@ -8826,7 +8826,7 @@ dependencies = [
 
 [[package]]
 name = "xmltocsv-core"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "csv",
  "roxmltree 0.21.2",
