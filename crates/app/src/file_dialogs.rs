@@ -13,6 +13,12 @@ fn dialog(window: &Window) -> AsyncFileDialog {
     AsyncFileDialog::new().set_parent(window)
 }
 
+/// Navrhovaný názov súboru bez znakov, ktoré Windows v názve nepovolí.
+/// S nimi by sa ukladací dialóg na Windows potichu vôbec neotvoril.
+fn safe_file_name(name: &str) -> String {
+    name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect()
+}
+
 /// Výber jedného alebo viacerých XML súborov.
 pub fn pick_xml_files(window: &Window) -> impl Future<Output = Vec<PathBuf>> + use<> {
     let picked = dialog(window).add_filter("XML", &["xml", "XML"]).pick_files();
@@ -26,7 +32,7 @@ pub fn save_csv(window: &Window, suggested: &Path) -> impl Future<Output = Optio
         d = d.set_directory(dir);
     }
     if let Some(name) = suggested.file_name() {
-        d = d.set_file_name(name.to_string_lossy());
+        d = d.set_file_name(safe_file_name(&name.to_string_lossy()));
     }
     let picked = d.save_file();
     async move { picked.await.map(|f| f.path().to_path_buf()) }
@@ -50,6 +56,17 @@ pub fn pick_profile(window: &Window) -> impl Future<Output = Option<PathBuf>> + 
 
 /// Kam exportovať profil.
 pub fn save_profile(window: &Window, file_name: &str) -> impl Future<Output = Option<PathBuf>> + use<> {
-    let picked = dialog(window).add_filter("Profil", &["json"]).set_file_name(file_name).save_file();
+    let picked = dialog(window).add_filter("Profil", &["json"]).set_file_name(safe_file_name(file_name)).save_file();
     async move { picked.await.map(|f| f.path().to_path_buf()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::safe_file_name;
+
+    #[test]
+    fn suggested_names_are_valid_on_windows() {
+        assert_eq!(safe_file_name("FM 104.8 / Bratislava: test?.json"), "FM 104.8 _ Bratislava_ test_.json");
+        assert_eq!(safe_file_name("MeranieMPX_Jedynka.csv"), "MeranieMPX_Jedynka.csv");
+    }
 }

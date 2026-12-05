@@ -316,7 +316,13 @@ impl EditorView {
     /// Ak sú neuložené zmeny, opýta sa, či ich zahodiť.
     fn confirm_discard(&self, window: &mut Window, cx: &mut App) -> impl Future<Output = bool> + use<> {
         let answer = self.dirty.then(|| {
-            window.prompt(PromptLevel::Warning, "Zahodiť neuložené zmeny v profile?", None, &["Zahodiť", "Zostať"], cx)
+            window.prompt(
+                PromptLevel::Warning,
+                "Zahodiť neuložené zmeny v profile?",
+                None,
+                &[PromptButton::new("Zahodiť"), PromptButton::cancel("Zostať")],
+                cx,
+            )
         });
         async move {
             match answer {
@@ -368,7 +374,7 @@ impl EditorView {
             PromptLevel::Warning,
             &format!("Naozaj zmazať profil „{}“?", self.draft.name),
             None,
-            &["Zmazať", "Nie"],
+            &[PromptButton::new("Zmazať"), PromptButton::cancel("Nie")],
             cx,
         );
         cx.spawn_in(window, async move |this, cx| {

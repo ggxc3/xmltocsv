@@ -117,7 +117,8 @@ impl RenderOnce for Notice {
 
 /// Chybové hlásenie v natívnom dialógu.
 pub fn show_error(window: &mut Window, cx: &mut App, title: &str, message: String) {
-    let answer = window.prompt(PromptLevel::Critical, title, Some(&message), &["OK"], cx);
+    let answer = window.prompt(PromptLevel::Critical, title, Some(&message), &[PromptButton::cancel("OK")], cx);
+    // Tlačidlo typu „cancel“ povolí zavretie cez Esc a krížik aj na Windows.
     // Odpoveď nás nezaujíma, ale prijímač musí žiť, kým sa dialóg nezavrie:
     // na Windows zahodenie prijímača dialóg okamžite zruší.
     cx.foreground_executor()

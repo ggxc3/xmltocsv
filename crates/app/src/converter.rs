@@ -54,6 +54,8 @@ pub struct ConverterView {
     profile_select: Entity<SelectState<Vec<ProfileOption>>>,
     focus_handle: FocusHandle,
     busy: bool,
+    /// Otvorený súborový dialóg alebo otázka na prepísanie; ďalší prevod sa vtedy nespustí.
+    dialog_open: bool,
     /// Naposledy prevádzané súbory (pre „Konvertovať znova“ a náhľad v editore).
     last_files: Vec<PathBuf>,
     /// Výsledky posledného prevodu, v poradí vstupných súborov.
@@ -106,6 +108,7 @@ impl ConverterView {
             profile_select,
             focus_handle: cx.focus_handle(),
             busy: false,
+            dialog_open: false,
             last_files: Vec::new(),
             results: Vec::new(),
             unused: Vec::new(),
@@ -127,10 +130,17 @@ impl ConverterView {
     }
 
     fn pick_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy || self.dialog_open {
+            return;
+        }
+        self.dialog_open = true;
         let picked = file_dialogs::pick_xml_files(window);
         cx.spawn_in(window, async move |this, cx| {
             let paths = picked.await;
-            this.update_in(cx, |this, window, cx| this.convert(paths, window, cx))
+            this.update_in(cx, |this, window, cx| {
+                this.dialog_open = false;
+                this.convert(paths, window, cx)
+            })
         })
         .detach();
     }
@@ -138,9 +148,10 @@ impl ConverterView {
     /// Prevedie súbory podľa aktuálneho profilu. Pri jednom súbore sa pýta
     /// na názov výstupu, pri viacerých na priečinok.
     pub fn convert(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        if paths.is_empty() || self.busy {
+        if paths.is_empty() || self.busy || self.dialog_open {
             return;
         }
+        self.dialog_open = true;
         let profile = self.library.read(cx).current().clone();
         let destination = if let [single] = paths.as_slice() {
             Destination::File(Box::pin(file_dialogs::save_csv(
@@ -152,38 +163,43 @@ impl ConverterView {
         };
 
         cx.spawn_in(window, async move |this, cx| {
-            let jobs: Vec<(PathBuf, PathBuf)> = match destination {
-                Destination::File(save) => match save.await {
-                    Some(output) => vec![(paths[0].clone(), output)],
-                    None => return Ok(()),
-                },
-                Destination::Dir(pick) => {
-                    let Some(dir) = pick.await else { return Ok(()) };
-                    let jobs: Vec<_> =
-                        paths.iter().map(|p| (p.clone(), conversion::output_path(p, &profile, Some(&dir)))).collect();
-                    // Pri jednom súbore sa na prepísanie pýta systémový dialóg, tu to musíme spraviť sami.
-                    let existing: Vec<&Path> = jobs.iter().map(|(_, o)| o.as_path()).filter(|o| o.exists()).collect();
-                    if !existing.is_empty() {
-                        let answer = cx.prompt(
-                            PromptLevel::Warning,
-                            "Súbory už existujú",
-                            Some(&overwrite_message(&existing)),
-                            &["Prepísať", "Zrušiť"],
-                        );
-                        if !matches!(answer.await, Ok(0)) {
-                            return Ok(());
-                        }
+            // Kam uložiť; `None`, ak používateľ dialóg zrušil.
+            let jobs: Option<Vec<(PathBuf, PathBuf)>> = match destination {
+                Destination::File(save) => save.await.map(|output| vec![(paths[0].clone(), output)]),
+                Destination::Dir(pick) => match pick.await {
+                    None => None,
+                    Some(dir) => {
+                        let jobs: Vec<_> = paths
+                            .iter()
+                            .map(|p| (p.clone(), conversion::output_path(p, &profile, Some(&dir))))
+                            .collect();
+                        // Pri jednom súbore sa na prepísanie pýta systémový dialóg, tu to musíme spraviť sami.
+                        let existing: Vec<&Path> =
+                            jobs.iter().map(|(_, o)| o.as_path()).filter(|o| o.exists()).collect();
+                        let confirmed = existing.is_empty() || {
+                            let answer = cx.prompt(
+                                PromptLevel::Warning,
+                                "Súbory už existujú",
+                                Some(&overwrite_message(&existing)),
+                                &[PromptButton::new("Prepísať"), PromptButton::cancel("Zrušiť")],
+                            );
+                            matches!(answer.await, Ok(0))
+                        };
+                        confirmed.then_some(jobs)
                     }
-                    jobs
-                }
+                },
             };
 
-            let profile_id = profile.id.clone();
-            this.update(cx, |this, cx| {
-                this.busy = true;
-                this.last_files = paths;
+            let started = this.update(cx, |this, cx| {
+                this.dialog_open = false;
+                if jobs.is_some() {
+                    this.busy = true;
+                    this.last_files = paths;
+                }
                 cx.notify();
-            })?;
+            });
+            let (Some(jobs), Ok(())) = (jobs, started) else { return Ok(()) };
+            let profile_id = profile.id.clone();
             let batch = cx.background_spawn(async move { conversion::convert_batch(&jobs, &profile) }).await;
             this.update(cx, |this, cx| this.finish(&profile_id, batch, cx))
         })
