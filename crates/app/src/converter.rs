@@ -60,8 +60,6 @@ pub struct ConverterView {
     results: Vec<(PathBuf, Result<ConvertReport, String>)>,
     /// Veličiny z XML, ktoré aktuálny profil nezapisuje.
     unused: Vec<TagInfo>,
-    /// Profil, ku ktorému patria `unused`.
-    unused_profile: String,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -96,10 +94,9 @@ impl ConverterView {
                     state.set_items(options, window, cx);
                     state.set_selected_value(&current, window, cx);
                 });
-                // Nepoužité veličiny sa vždy týkajú konkrétneho profilu.
-                if this.unused_profile != current.as_ref() {
-                    this.unused.clear();
-                }
+                // Nepoužité veličiny platia pre profil v stave pri prevode; po každej
+                // zmene profilov (výber, uloženie, zmazanie, import) už nemusia sedieť.
+                this.unused.clear();
                 cx.notify();
             }),
         ];
@@ -112,7 +109,6 @@ impl ConverterView {
             last_files: Vec::new(),
             results: Vec::new(),
             unused: Vec::new(),
-            unused_profile: String::new(),
             _subscriptions: subscriptions,
         }
     }
@@ -182,22 +178,27 @@ impl ConverterView {
                 }
             };
 
+            let profile_id = profile.id.clone();
             this.update(cx, |this, cx| {
                 this.busy = true;
                 this.last_files = paths;
                 cx.notify();
             })?;
             let batch = cx.background_spawn(async move { conversion::convert_batch(&jobs, &profile) }).await;
-            this.update(cx, |this, cx| this.finish(batch, cx))
+            this.update(cx, |this, cx| this.finish(&profile_id, batch, cx))
         })
         .detach();
     }
 
-    pub(crate) fn finish(&mut self, batch: Batch, cx: &mut Context<Self>) {
+    /// Zobrazí výsledky prevodu profilom `profile_id`.
+    pub(crate) fn finish(&mut self, profile_id: &str, batch: Batch, cx: &mut Context<Self>) {
         let library = self.library.read(cx);
-        let profile_id = library.current().id.clone();
-        self.unused = batch.unused_tags.into_iter().filter(|t| !library.is_dismissed(&profile_id, &t.tag)).collect();
-        self.unused_profile = profile_id;
+        // Ak sa profil počas prevodu zmenil, nepoužité veličiny k aktuálnemu nepatria.
+        self.unused = if library.current().id == profile_id {
+            batch.unused_tags.into_iter().filter(|t| !library.is_dismissed(profile_id, &t.tag)).collect()
+        } else {
+            Vec::new()
+        };
         self.results = batch.files;
         self.busy = false;
         cx.notify();

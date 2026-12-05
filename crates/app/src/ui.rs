@@ -117,6 +117,12 @@ impl RenderOnce for Notice {
 
 /// Chybové hlásenie v natívnom dialógu.
 pub fn show_error(window: &mut Window, cx: &mut App, title: &str, message: String) {
-    // Odpoveď nás nezaujíma; dialóg zostane otvorený, kým ho používateľ nezavrie.
-    drop(window.prompt(PromptLevel::Critical, title, Some(&message), &["OK"], cx));
+    let answer = window.prompt(PromptLevel::Critical, title, Some(&message), &["OK"], cx);
+    // Odpoveď nás nezaujíma, ale prijímač musí žiť, kým sa dialóg nezavrie:
+    // na Windows zahodenie prijímača dialóg okamžite zruší.
+    cx.foreground_executor()
+        .spawn(async move {
+            answer.await.ok();
+        })
+        .detach();
 }

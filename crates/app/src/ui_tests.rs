@@ -129,7 +129,7 @@ fn convert_without_am_depth(cx: &mut TestAppContext, workspace: &Entity<Workspac
     without_am.columns.retain(|c| c.name != "AM Depth");
     let batch = convert_batch(&[(fixture(), out_dir.join("out.csv"))], &without_am);
     let converter = cx.update(|cx| workspace.read(cx).converter().clone());
-    cx.update(|cx| converter.update(cx, |c, cx| c.finish(batch, cx)));
+    cx.update(|cx| converter.update(cx, |c, cx| c.finish(&without_am.id, batch, cx)));
     assert_eq!(cx.update(|cx| converter.read(cx).unused().len()), 1);
 }
 
@@ -155,6 +155,16 @@ fn unused_tags_open_editor_with_new_columns(cx: &mut TestAppContext) {
         assert_eq!(cols[gps - 1].source, Source::Measure { tag: "AMDEPTH".into() });
         assert!(cols[gps - 1].triple);
     });
+
+    // Po uložení profilu už upozornenie na nepoužité veličiny neplatí.
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("save", cx);
+        window.render_frame(cx);
+        assert!(window.try_find("add-unused").is_none(), "upozornenie po uložení zmizlo");
+    })
+    .unwrap();
+    cx.update(|cx| assert!(workspace.read(cx).converter().read(cx).unused().is_empty()));
 }
 
 #[gpui_kit::test]

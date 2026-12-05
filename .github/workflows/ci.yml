@@ -31,3 +31,8 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked
+
+      # Rovnaký build ako v release workflow (LTO, kompilácia shaderov cez fxc.exe),
+      # aby sa problém ukázal tu, a nie až pri vydávaní verzie.
+      - name: Release build
+        run: cargo build --release -p xmltocsv --locked
