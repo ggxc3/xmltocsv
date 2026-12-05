@@ -347,7 +347,10 @@ impl EditorView {
         let draft = self.draft.clone();
         let result = self.library.update(cx, |lib, cx| {
             let result = lib.save(draft);
-            cx.notify();
+            // Bez zmeny nenotifikujeme: pozorovatelia by zahodili svoj stav.
+            if result.is_ok() {
+                cx.notify();
+            }
             result
         });
         match result {
@@ -384,7 +387,10 @@ impl EditorView {
             this.update_in(cx, |this, window, cx| {
                 let result = this.library.update(cx, |lib, cx| {
                     let result = lib.delete(&id);
-                    cx.notify();
+                    // Bez zmeny nenotifikujeme: pozorovatelia by zahodili svoj stav.
+                    if result.is_ok() {
+                        cx.notify();
+                    }
                     result
                 });
                 match result {
@@ -424,7 +430,10 @@ impl EditorView {
             this.update_in(cx, |this, window, cx| {
                 let result = this.library.update(cx, |lib, cx| {
                     let result = lib.import(&path);
-                    cx.notify();
+                    // Bez zmeny nenotifikujeme: pozorovatelia by zahodili svoj stav.
+                    if result.is_ok() {
+                        cx.notify();
+                    }
                     result
                 });
                 match result {

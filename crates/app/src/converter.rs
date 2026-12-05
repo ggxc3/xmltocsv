@@ -239,7 +239,10 @@ impl ConverterView {
         let tags = self.unused.iter().map(|t| t.tag.clone()).collect();
         let result = self.library.update(cx, |lib, cx| {
             let result = lib.ignore_tags(tags);
-            cx.notify();
+            // Bez zmeny nenotifikujeme: pozorovatelia by zahodili svoj stav.
+            if result.is_ok() {
+                cx.notify();
+            }
             result
         });
         match result {
