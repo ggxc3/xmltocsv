@@ -1,6 +1,6 @@
 # XML → CSV
 
-Desktopová aplikácia (Tauri), ktorá prevádza XML merania z **PROMAX RANGER Neo** (režim FM, `COVERAGE`) do CSV formátu `MeranieMPX_<názov>.csv`.
+Desktopová aplikácia v Ruste ([GPUI](https://gpui.rs) cez [GPUI Kit](https://gpui-kit.com)), ktorá prevádza XML merania z **PROMAX RANGER Neo** (režim FM, `COVERAGE`) do CSV formátu `MeranieMPX_<názov>.csv`.
 
 ## Používanie
 
@@ -23,7 +23,7 @@ Keď XML obsahuje veličinu, ktorú profil nezapisuje, aplikácia na to upozorn�
 
 ### Vstavaný profil MPX
 
-Definícia je v [`src-tauri/profiles/mpx.json`](src-tauri/profiles/mpx.json).
+Definícia je v [`crates/core/profiles/mpx.json`](crates/core/profiles/mpx.json).
 
 | CSV stĺpec | Zdroj v XML | Prevod |
 |---|---|---|
@@ -39,13 +39,21 @@ Definícia je v [`src-tauri/profiles/mpx.json`](src-tauri/profiles/mpx.json).
 
 ## Vývoj
 
-Potrebné: Node.js 22+, Rust (`rustup`).
+Potrebné: Rust (`rustup`). Na macOS Xcode (kvôli Metal shaderom), na Windows Visual Studio Build Tools a Windows SDK.
 
 ```sh
-npm install
-npm run tauri dev      # spustenie aplikácie
-cd src-tauri && cargo test   # testy (vyžadujú `npm run build` kvôli dist/)
+cargo run -p xmltocsv        # spustenie aplikácie
+cargo test --workspace       # testy (jadro aj UI integračné testy)
 ```
+
+`XMLTOCSV_DATA_DIR=/nejaky/priecinok cargo run -p xmltocsv` spustí aplikáciu s inými profilmi a nastaveniami (inak sa používa `%APPDATA%\sk.ggxc3.xmltocsv`, na macOS `~/Library/Application Support/sk.ggxc3.xmltocsv`, ten istý priečinok ako v Tauri verzii).
+
+### Štruktúra
+
+| Crate | Obsah |
+|---|---|
+| [`crates/core`](crates/core) (`xmltocsv-core`) | Doménová logika bez UI: profily, čítanie XML, zostavenie tabuľky, zápis CSV, uložené profily a nastavenia. |
+| [`crates/app`](crates/app) (`xmltocsv`) | GPUI aplikácia: obrazovka prevodu, editor profilu, natívne dialógy. |
 
 ## Release
 
@@ -54,4 +62,4 @@ GitHub → **Actions → Release (semver) → Run workflow**:
 - `bump`: `patch` / `minor` / `major`, alebo
 - `version_override`: presná verzia `X.Y.Z`.
 
-Workflow na Windows otestuje a zostaví aplikáciu, commitne novú verziu (`package.json`, `Cargo.toml`, `Cargo.lock`) do `main`, vytvorí tag `vX.Y.Z` a GitHub Release so súborom `XmlToCsv_X.Y.Z.exe` (prenosný, bez inštalácie; potrebuje WebView2, ktorý je súčasťou Windows 10/11).
+Workflow na Windows otestuje a zostaví aplikáciu, commitne novú verziu (`Cargo.toml`, `Cargo.lock`) do `main`, vytvorí tag `vX.Y.Z` a GitHub Release so súborom `XmlToCsv_X.Y.Z.exe` (prenosný, bez inštalácie; potrebuje DirectX 11, ktorý je súčasťou Windows 10/11).
