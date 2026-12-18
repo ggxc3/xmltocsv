@@ -42,11 +42,7 @@ jobs:
 
   build:
     needs: prepare
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-2022]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-2022
     env:
       VERSION_OVERRIDE: ${{ needs.prepare.outputs.version }}
     steps:
@@ -58,18 +54,16 @@ jobs:
           python-version: "3.13"
       - run: python scripts/version.py
       - run: cargo test --workspace --locked
-      - if: runner.os == 'Windows'
+      - name: Build Windows x64 executable
         shell: bash
         run: |
           cargo build --release --locked -p xmltocsv
           mkdir -p target/dist
           cp target/release/xmltocsv.exe "target/dist/XmlToCsv_${VERSION_OVERRIDE}.exe"
-      - if: runner.os == 'macOS'
-        run: bash scripts/package-macos.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: package-${{ matrix.os }}
-          path: target/dist/*
+          name: package-windows-2022
+          path: target/dist/XmlToCsv_${{ needs.prepare.outputs.version }}.exe
           if-no-files-found: error
 
   publish:
@@ -85,13 +79,12 @@ jobs:
           fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
+          name: package-windows-2022
           path: target/dist
-          pattern: package-*
-          merge-multiple: true
-      - name: Sign release assets
+      - name: Sign Windows executable
         env:
           COLLECTOR_SIGNING_KEY: ${{ secrets.COLLECTOR_SIGNING_KEY }}
-        run: bash scripts/sign.sh target/dist/*.exe target/dist/*.zip
+        run: bash scripts/sign.sh "target/dist/XmlToCsv_${VERSION_OVERRIDE}.exe"
       - name: Publish the tested version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -103,4 +96,5 @@ jobs:
           git commit -m "Release v$version [skip ci]"
           git tag -a "v$version" -m "Release v$version"
           git push --atomic origin HEAD:main "v$version"
-          gh release create "v$version" target/dist/* --verify-tag --generate-notes --title "v$version"
+          exe="target/dist/XmlToCsv_${version}.exe"
+          gh release create "v$version" "$exe" "$exe.sig" --verify-tag --generate-notes --title "v$version"

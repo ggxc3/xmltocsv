@@ -62,6 +62,8 @@ GitHub → **Actions → Release (semver) → Run workflow**:
 - `bump`: `patch` / `minor` / `major`, alebo
 - `version_override`: presná verzia `X.Y.Z`.
 
-Workflow otestuje aplikáciu na Windows aj macOS. Vytvorí prenosný `XmlToCsv_X.Y.Z.exe` pre Windows x64 a `XmlToCsv_X.Y.Z_macos_arm64.zip` pre Mac s Apple Silicon. Pred vydaním podpíše balíky, uloží novú verziu do `main` a pridá tag `vX.Y.Z`. Lokálny balík pre Mac vytvorí `bash scripts/package-macos.sh`. Má lokálny podpis bez notarizácie.
+GitHub Actions testuje a zostavuje aplikáciu iba pre Windows x64. Workflow vydania podpíše prenosný `XmlToCsv_X.Y.Z.exe`, uloží novú verziu do `main` a pridá tag `vX.Y.Z`. Zverejní EXE a jeho podpis.
+
+Na Macu môžeš aplikáciu spúšťať a testovať lokálne príkazmi z časti Vývoj. Voliteľný príkaz `bash scripts/package-macos.sh` pripraví lokálny balík s podpisom bez notarizácie.
 
 Ku každému balíku patrí súbor `.sig` s podpisom Ed25519 nad výstupom `shasum -a 256` pre samotný názov súboru (bez cesty). Vydanie vyžaduje súkromný kľúč vo formáte PEM v GitHub Actions secret `COLLECTOR_SIGNING_KEY`. Podpis balíka je nezávislý od systémového podpisu aplikácie.
