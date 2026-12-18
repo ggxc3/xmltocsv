@@ -3,9 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gpui_kit::test::TestWindowExt;
-use gpui_kit::{
-    AnyWindowHandle, AppContext as _, Bounds, Entity, TestAppContext, WindowBounds, WindowOptions, px, size,
-};
+use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext, base::Root, px, size};
 use xmltocsv_core::conversion::convert_batch;
 use xmltocsv_core::profile::{BUILTIN_ID, Source, builtin};
 use xmltocsv_core::settings::DataDir;
@@ -36,14 +34,13 @@ impl Drop for TempDir {
 fn open(cx: &mut TestAppContext, data: &Path) -> (AnyWindowHandle, Entity<Workspace>) {
     cx.update(gpui_kit::init);
     let data = DataDir::new(data);
-    cx.update(|cx| {
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::new(Default::default(), size(px(1100.), px(2400.))))),
-            ..Default::default()
-        };
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Workspace::new(data, window, cx)))
-            .expect("testovacie okno")
-    })
+    let mut content = None;
+    let window = cx.open_window(size(px(1100.), px(2400.)), |window, cx| {
+        let view = cx.new(|cx| Workspace::new(data, window, cx));
+        content = Some(view.clone());
+        Root::new(view, window, cx)
+    });
+    (window.into(), content.expect("testovacie okno"))
 }
 
 #[gpui_kit::test]

@@ -1,141 +1,106 @@
 name: Release (semver)
-
-permissions:
-  contents: write
-
 on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "Auto inkrement (patch/minor/major). Ignoruje sa, ak je vyplnená Explicitná verzia."
+        description: Automatické zvýšenie verzie
         type: choice
         required: true
         default: patch
-        options:
-          - patch
-          - minor
-          - major
+        options: [patch, minor, major]
       version_override:
-        description: "Voliteľné: presná verzia X.Y.Z (prepíše auto inkrement). Musí byť vyššia ako aktuálna v Cargo.toml."
+        description: "Voliteľná verzia X.Y.Z vyššia ako v Cargo.toml"
         type: string
         required: false
         default: ""
+
+permissions:
+  contents: read
 
 concurrency:
   group: release-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    runs-on: windows-2022
+  prepare:
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      version: ${{ steps.version.outputs.value }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          ref: main
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
-
-      - name: Tests
-        run: cargo test --workspace --locked
-
-      # Verzia je jediná, v [workspace.package] koreňového Cargo.toml.
-      - name: Prepare version
-        id: ver
+      - id: version
         env:
           BUMP: ${{ inputs.bump }}
           VERSION_OVERRIDE: ${{ inputs.version_override }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $cargo = Get-Content Cargo.toml -Raw
-          $regex = [regex]'(?m)^(version\s*=\s*")([^"]+)(")'
-          $m = $regex.Match($cargo)
-          if (-not $m.Success) { throw "Cargo.toml: verzia v [workspace.package] sa nenašla" }
-          $cur = $m.Groups[2].Value.Trim()
-          if ($cur -notmatch '^(\d+)\.(\d+)\.(\d+)$') {
-            throw "Cargo.toml version must be semver MAJOR.MINOR.PATCH, got: $cur"
-          }
-          $curVer = [version]$cur
+          version=$(python3 scripts/version.py)
+          if git show-ref --verify --quiet "refs/tags/v$version"; then exit 1; fi
+          echo "value=$version" >> "$GITHUB_OUTPUT"
 
-          $rawOverride = $env:VERSION_OVERRIDE
-          if ($null -eq $rawOverride) { $rawOverride = "" }
-          $override = $rawOverride.Trim()
-
-          if ($override -ne "") {
-            if ($override -notmatch '^\d+\.\d+\.\d+$') {
-              throw "Explicitná verzia musí byť MAJOR.MINOR.PATCH (čísla), napr. 2.0.0. Zadané: '$override'"
-            }
-            $new = $override
-            if ([version]$new -le $curVer) {
-              throw "Explicitná verzia musí byť vyššia ako aktuálna v repozitári ($cur). Zadané: $new"
-            }
-          } else {
-            $major = [int]$Matches[1]; $minor = [int]$Matches[2]; $patch = [int]$Matches[3]
-            switch ($env:BUMP) {
-              "major" { $major++; $minor = 0; $patch = 0 }
-              "minor" { $minor++; $patch = 0 }
-              "patch" { $patch++ }
-              default { throw "Unknown bump: $($env:BUMP)" }
-            }
-            $new = "$major.$minor.$patch"
-          }
-
-          $tag = "v$new"
-          $remoteTag = git ls-remote origin "refs/tags/$tag"
-          if ($remoteTag) { throw "Tag $tag už existuje na remote. Vyber vyšší bump alebo vymaž starý tag." }
-
-          # Nahradí iba prvý riadok `version = "..."` (sekcia [workspace.package]).
-          # Replacement cez scriptblock, aby "$1" + číslo nevytvorilo odkaz na neexistujúcu skupinu.
-          $utf8 = [System.Text.UTF8Encoding]::new($false)
-          $cargo = $regex.Replace($cargo, { param($m) $m.Groups[1].Value + $new + $m.Groups[3].Value }, 1)
-          [System.IO.File]::WriteAllText((Resolve-Path Cargo.toml), $cargo, $utf8)
-
-          "version=$new" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-        shell: pwsh
-
-      # Build zároveň zapíše novú verziu do Cargo.lock.
-      - name: Build app (Windows)
-        run: cargo build --release -p xmltocsv
-
-      - name: Rename EXE with release version
-        id: exe_meta
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION_OVERRIDE: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python scripts/version.py
+      - run: cargo test --workspace --locked
+      - if: runner.os == 'Windows'
+        shell: bash
         run: |
-          $v = "${{ steps.ver.outputs.version }}"
-          $exeName = "XmlToCsv_${v}.exe"
-          $exe = Get-Item target/release/xmltocsv.exe -ErrorAction SilentlyContinue
-          if (-not $exe) { throw "EXE not found: target/release/xmltocsv.exe" }
-          New-Item -ItemType Directory -Path dist-release -Force | Out-Null
-          Copy-Item $exe.FullName "dist-release/$exeName"
-          Get-ChildItem dist-release | Format-Table Name, Length
-          "exe_name=$exeName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
-        shell: pwsh
+          cargo build --release --locked -p xmltocsv
+          mkdir -p target/dist
+          cp target/release/xmltocsv.exe "target/dist/XmlToCsv_${VERSION_OVERRIDE}.exe"
+      - if: runner.os == 'macOS'
+        run: bash scripts/package-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.os }}
+          path: target/dist/*
+          if-no-files-found: error
 
-      - name: Commit, tag, and push version
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION_OVERRIDE: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          path: target/dist
+          pattern: package-*
+          merge-multiple: true
+      - name: Sign release assets
+        env:
+          COLLECTOR_SIGNING_KEY: ${{ secrets.COLLECTOR_SIGNING_KEY }}
+        run: bash scripts/sign.sh target/dist/*.exe target/dist/*.zip
+      - name: Publish the tested version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $ErrorActionPreference = "Stop"
-          $tag = "${{ steps.ver.outputs.tag }}"
+          version=$(python3 scripts/version.py)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add Cargo.toml Cargo.lock
-          git status
-          git commit -m "Release $tag [skip ci]"
-          git tag -a $tag -m "Release $tag"
-          git push --atomic origin HEAD:main $tag
-        shell: pwsh
-
-      - name: Create GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
-          body: |
-            **Stiahnuť:** `${{ steps.exe_meta.outputs.exe_name }}` (Assets). Stačí spustiť, inštalácia nie je potrebná.
-          files: dist-release/${{ steps.exe_meta.outputs.exe_name }}
+          git commit -m "Release v$version [skip ci]"
+          git tag -a "v$version" -m "Release v$version"
+          git push --atomic origin HEAD:main "v$version"
+          gh release create "v$version" target/dist/* --verify-tag --generate-notes --title "v$version"

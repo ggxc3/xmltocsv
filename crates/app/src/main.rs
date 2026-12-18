@@ -41,8 +41,19 @@ fn main() {
             ..Default::default()
         };
         let data = data_dir();
-        gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Workspace::new(data, window, cx)))
-            .expect("okno aplikácie sa nedá otvoriť");
+        let pending =
+            gpui_kit::open_window(options, cx, move |window, cx| cx.new(|cx| Workspace::new(data, window, cx)));
+        cx.spawn(async move |cx| {
+            if let Err(error) = pending.await {
+                rfd::MessageDialog::new()
+                    .set_title("XML → CSV")
+                    .set_description(format!("Okno sa nepodarilo otvoriť.\n{error:#}"))
+                    .set_level(rfd::MessageLevel::Error)
+                    .show();
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
         cx.activate(true);
     });
 }

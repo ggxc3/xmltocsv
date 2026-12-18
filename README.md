@@ -39,7 +39,7 @@ Definícia je v [`crates/core/profiles/mpx.json`](crates/core/profiles/mpx.json)
 
 ## Vývoj
 
-Potrebné: Rust (`rustup`). Na macOS Xcode (kvôli Metal shaderom), na Windows Visual Studio Build Tools a Windows SDK.
+Používa sa stabilný Rust od 1.100.1 (`rustup update stable`), GPUI 0.3 a GPUI Kit 1.0. Na macOS Xcode (kvôli Metal shaderom), na Windows Visual Studio Build Tools a Windows SDK.
 
 ```sh
 cargo run -p xmltocsv        # spustenie aplikácie
@@ -62,4 +62,6 @@ GitHub → **Actions → Release (semver) → Run workflow**:
 - `bump`: `patch` / `minor` / `major`, alebo
 - `version_override`: presná verzia `X.Y.Z`.
 
-Workflow na Windows otestuje a zostaví aplikáciu, commitne novú verziu (`Cargo.toml`, `Cargo.lock`) do `main`, vytvorí tag `vX.Y.Z` a GitHub Release so súborom `XmlToCsv_X.Y.Z.exe` (prenosný, bez inštalácie; potrebuje DirectX 11, ktorý je súčasťou Windows 10/11).
+Workflow otestuje aplikáciu na Windows aj macOS. Vytvorí prenosný `XmlToCsv_X.Y.Z.exe` pre Windows x64 a `XmlToCsv_X.Y.Z_macos_arm64.zip` pre Mac s Apple Silicon. Pred vydaním podpíše balíky, uloží novú verziu do `main` a pridá tag `vX.Y.Z`. Lokálny balík pre Mac vytvorí `bash scripts/package-macos.sh`. Má lokálny podpis bez notarizácie.
+
+Ku každému balíku patrí súbor `.sig` s podpisom Ed25519 nad výstupom `shasum -a 256` pre samotný názov súboru (bez cesty). Vydanie vyžaduje súkromný kľúč vo formáte PEM v GitHub Actions secret `COLLECTOR_SIGNING_KEY`. Podpis balíka je nezávislý od systémového podpisu aplikácie.
